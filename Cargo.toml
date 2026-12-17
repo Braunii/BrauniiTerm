@@ -1,0 +1,21 @@
+[package]
+name = "brauniiterm"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+arboard = { version = "3.7.0", features = ["wayland-data-control"] }
+clap = { version = "4.6.10", features = ["derive"] }
+dirs = "7.0.0"
+eframe = { version = "0.38", default-features = false, features = ["wayland", "x11", "glow", "default_fonts"] }
+notify = "9.0.0"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+
+[features]
+selftest = []
+
+[profile.release]
+lto = "thin"
+strip = true
