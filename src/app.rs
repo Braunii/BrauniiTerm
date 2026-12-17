@@ -53,6 +53,7 @@ pub struct App {
     _watcher: Option<notify::RecommendedWatcher>,
     message: Option<(String, Instant)>,
     settings_open: bool,
+    settings_dirty: bool,
     confirm: Option<Confirm>,
     allow_close: bool,
     size: WindowSize,
@@ -114,6 +115,7 @@ impl App {
             _watcher: watcher,
             message: warn.map(|w| (w, Instant::now())),
             settings_open: false,
+            settings_dirty: false,
             confirm: None,
             allow_close: false,
             size: WindowSize { num_lines: 24, num_cols: 80, cell_width: 9, cell_height: 17 },
@@ -209,6 +211,15 @@ impl App {
             t.term.lock().set_options(term_config(&self.cfg));
         }
         ctx.request_repaint();
+    }
+
+    /// Writes settings to disk. A `--theme` given on the command line stays temporary.
+    fn save_config(&self) -> Result<(), String> {
+        let mut c = self.cfg.clone();
+        if self.theme_override.is_some() {
+            c.theme.name = Config::load().map_err(|e| e.to_string())?.theme.name;
+        }
+        c.save()
     }
 
     fn zoom(&mut self, delta: Option<f32>) {
@@ -561,7 +572,6 @@ impl App {
     fn settings(&mut self, ctx: &egui::Context) {
         let mut open = self.settings_open;
         let mut changed = false;
-        let mut save = false;
         let cfg = &mut self.cfg;
         let mut picked = false;
         egui::Window::new("BrauniiTerm settings")
@@ -607,10 +617,7 @@ impl App {
                 changed |= ui.checkbox(&mut e.banner, "Startup banner").changed();
                 changed |= ui.add(egui::Slider::new(&mut e.speed, 0.1..=4.0).text("animation speed")).changed();
                 ui.separator();
-                ui.horizontal(|ui| {
-                    save = ui.button("Save").clicked();
-                    ui.weak("unsaved changes apply to this window only");
-                });
+                ui.weak("Changes are saved automatically");
             });
         if picked {
             self.theme_override = None;
@@ -618,11 +625,13 @@ impl App {
         if changed || picked {
             self.apply_config(ctx);
         }
-        if save {
-            self.message = Some(match self.cfg.save() {
-                Ok(()) => ("Settings saved".into(), Instant::now()),
-                Err(e) => (format!("Could not save: {e}"), Instant::now()),
-            });
+        self.settings_dirty |= changed || picked;
+        // Save once the mouse is released, so dragging a slider doesn't rewrite the file constantly.
+        if self.settings_dirty && !ctx.input(|i| i.pointer.any_down()) {
+            self.settings_dirty = false;
+            if let Err(e) = self.save_config() {
+                self.message = Some((format!("Could not save settings: {e}"), Instant::now()));
+            }
         }
         self.settings_open = open;
     }
@@ -634,6 +643,11 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(feature = "selftest")]
+        if let Some(batch) = self.selftest.pending.pop_front() {
+            raw.events.extend(batch);
+            _ctx.request_repaint();
+        }
         // Keyboard input belongs to the terminal; egui must not use Tab, arrows etc.
         // for its own focus handling. The settings window is the exception.
         if self.settings_open && self.confirm.is_none() {

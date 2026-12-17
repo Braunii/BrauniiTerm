@@ -13,6 +13,8 @@ use std::{collections::VecDeque, io::Write, time::Instant};
 pub struct SelfTest {
     lines: VecDeque<String>,
     resume: Option<Instant>,
+    /// Pointer events to feed into upcoming frames, one batch per frame.
+    pub pending: VecDeque<Vec<Event>>,
 }
 
 impl SelfTest {
@@ -81,6 +83,19 @@ impl SelfTest {
                     }),
                 ));
                 delay = 700;
+            }
+            "click" => {
+                let (x, y) = arg.split_once(' ').unwrap();
+                let pos = egui::pos2(x.parse().unwrap(), y.parse().unwrap());
+                let ev = |pressed| Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                };
+                self.pending.push_back(vec![Event::PointerMoved(pos)]);
+                self.pending.push_back(vec![ev(true)]);
+                self.pending.push_back(vec![ev(false)]);
             }
             "quit" => std::process::exit(0),
             _ => {}
